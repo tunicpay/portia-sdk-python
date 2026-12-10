@@ -23,7 +23,6 @@ from langchain_openai import AzureChatOpenAI, ChatOpenAI
 from langsmith import wrappers
 from openai import AsyncAzureOpenAI, AsyncOpenAI, AzureOpenAI, OpenAI
 from pydantic import BaseModel, SecretStr, ValidationError
-from redis import RedisError
 
 from portia.common import validate_extras_dependencies
 from portia.gemini_langsmith_wrapper import wrap_gemini
@@ -39,6 +38,15 @@ if TYPE_CHECKING:
     from openai.types.chat import ChatCompletionMessageParam
 
 _llm_cache: ContextVar[BaseCache | None] = ContextVar("llm_cache", default=None)
+
+# A cache lookup that fails for any of these reasons is treated as a miss and refreshed.
+_CACHE_LOOKUP_ERRORS: tuple[type[Exception], ...] = (ValidationError, AttributeError)
+try:
+    from redis import RedisError
+except ImportError:  # redis is only installed with the cache extra
+    pass
+else:
+    _CACHE_LOOKUP_ERRORS = (*_CACHE_LOOKUP_ERRORS, RedisError)
 
 
 def _load_instructor() -> ModuleType:
@@ -343,7 +351,7 @@ class LangChainGenerativeModel(GenerativeModel):
             cached = cache.lookup(prompt, llm_string)
             if cached and len(cached) > 0:
                 return schema.model_validate_json(cached[0].text)  # pyright: ignore[reportArgumentType]
-        except (ValidationError, RedisError, AttributeError):
+        except _CACHE_LOOKUP_ERRORS:
             # On validation errors, re-fetch and update the entry in the cache
             pass
         response = client.chat.completions.create(
@@ -384,7 +392,7 @@ class LangChainGenerativeModel(GenerativeModel):
             cached = await cache.alookup(prompt, llm_string)
             if cached and len(cached) > 0:
                 return schema.model_validate_json(cached[0].text)  # pyright: ignore[reportArgumentType]
-        except (ValidationError, RedisError, AttributeError):
+        except _CACHE_LOOKUP_ERRORS:
             # On validation errors, re-fetch and update the entry in the cache
             pass
         response = await client.chat.completions.create(
