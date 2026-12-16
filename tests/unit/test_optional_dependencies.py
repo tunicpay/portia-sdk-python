@@ -104,3 +104,34 @@ def test_execution_explains_missing_execution_extra() -> None:
             raise AssertionError('Expected an actionable missing-extra error')
         """,
     )
+
+
+def test_model_without_cache_extra() -> None:
+    """The model module loads and refreshes bad cache entries without redis installed."""
+    run_without_packages(
+        ["redis", "langchain_redis"],
+        """
+        from unittest.mock import MagicMock, patch
+        from langchain_core.caches import BaseCache
+        from langchain_core.outputs import Generation
+        from pydantic import BaseModel, SecretStr
+        import portia
+        from portia.model import LangChainGenerativeModel, Message, OpenAIGenerativeModel
+
+        class Answer(BaseModel):
+            value: str
+
+        client = MagicMock()
+        client.chat.completions.create.return_value = Answer(value='ok')
+        cache = MagicMock(spec=BaseCache)
+        cache.lookup.return_value = [Generation(text='{')]
+        LangChainGenerativeModel.set_cache(cache)
+        with patch('instructor.from_openai', return_value=client):
+            model = OpenAIGenerativeModel(model_name='gpt-4o', api_key=SecretStr('k'))
+            response = model.get_structured_response_instructor(
+                [Message(role='user', content='hi')], Answer
+            )
+        assert response == Answer(value='ok')
+        cache.update.assert_called_once()
+        """,
+    )

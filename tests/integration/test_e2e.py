@@ -1310,7 +1310,7 @@ async def test_llm_caching(monkeypatch: pytest.MonkeyPatch) -> None:
         keys = redis_client.keys()
         assert len(keys) > 0, "Redis should have at least one key"  # pyright: ignore[reportArgumentType]
         assert any(
-            key.startswith(b"llm")
+            (key.decode() if isinstance(key, bytes) else key).startswith("llm")
             for key in keys  # pyright: ignore[reportGeneralTypeIssues]
         ), "At least one Redis key should start with 'llm' - this is the planning key"
 
